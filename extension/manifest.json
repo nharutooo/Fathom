@@ -1,0 +1,24 @@
+{
+    "manifest_version": 3,
+    "name": "Fathom",
+    "version": "0.1",
+    "description": "Webサイトの信頼性と内容の信頼性を分析します。",
+    "permissions": [
+        "activeTab"
+    ],
+    "host_permissions": [
+        "[http://127.0.0.1:5000/](http://127.0.0.1:5000/)*"
+    ],
+    "action": {
+        "default_icon": {
+        "16": "/static/images/icon16.png",
+        "48": "/static/images/icon48.png"
+        },
+        "default_popup": "popup.html"
+    },
+    "icons": {
+        "16": "/static/images/icon16.png",
+        "48": "/static/images/icon48.png",
+        "128": "/static/images/icon128.png"
+    }
+}

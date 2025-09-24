@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            width: 300px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            text-align: center;
+            background-color: #2c2c2c;
+            color: #e0e0e0;
+        }
+        h3 {
+            margin: 10px 0;
+            color: #ffffff;
+        }
+        #result {
+            font-size: 16px;
+            padding: 10px;
+            margin-top: 5px;
+            border-top: 1px solid #444;
+        }
+        #details-link {
+            display: none;
+            margin-top: 15px;
+            font-size: 16px;
+            color: #a0c4ff;
+            text-decoration: underline;
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+        #details-link:hover {
+            color: #cce0ff;
+        }
+
+        hr {
+            border: none;
+            border-top: 1px solid #444;
+            margin: 15px 5px;
+        }
+        .section-title {
+            font-size: 18px;
+            color: #aaa;
+            margin: 0;
+            text-align: center;
+        }
+        .comment {
+            font-size: 20px;
+            margin: 5px 0;
+            text-align: center;
+        }
+        .score {
+            font-size: 30px;
+            font-weight: bold;
+            margin: 8px 0 0 0;
+        }
+        .button-reset {
+            background: none;
+            border: none;
+            padding: 0;
+            font: inherit;
+            color: inherit;
+            cursor: pointer;
+        }
+        .score-信頼 {
+            font-size: 35px;
+            color: #ffffff; 
+            background: radial-gradient(circle, #33CC00, #339900); 
+            box-shadow: 3px 3px 0 gray; 
+            border-radius: 48px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .score-注意 { 
+            font-size: 35px;
+            color: #2c2c2c; 
+            background: radial-gradient(circle, #ffff99, #ffcc00); 
+            box-shadow: 3px 3px 0 gray; 
+            border-radius: 48px; 
+            border: none;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .score-危険 { 
+            font-size: 35px;
+            color: #ffffff; 
+            background: radial-gradient(circle, #ff3333, #990000); 
+            box-shadow: 3px 3px 0 gray; 
+            border-radius: 48px; 
+            border: none;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .evaluation {
+            font-size: 30px;
+            font-weight: bold;
+            margin: 8px 0 0 0;
+        }
+        .evaluation-信頼 { 
+            font-size: 35px;
+            color: #ffffff; 
+            background: radial-gradient(circle, #33CC00, #339900); 
+            box-shadow: 3px 3px 0 gray; 
+            border-radius: 48px; 
+            border: none;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .evaluation-注意 { 
+            font-size: 35px;
+            color: #2c2c2c; 
+            background: radial-gradient(circle, #ffff99, #ffcc00); 
+            box-shadow: 3px 3px 0 gray; 
+            border-radius: 48px; 
+            border: none;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .evaluation-危険 { 
+            font-size: 35px;
+            color: #ffffff; 
+            background: radial-gradient(circle, #ff3333, #990000);
+            box-shadow:3px 3px 0 gray; 
+            border-radius: 48px; 
+            border: none;
+            cursor: pointer;
+            transition: all 0.10s ease-in-out;
+        }
+
+        .score-信頼, .score-注意, .score-危険,
+        .evaluation-信頼, .evaluation-注意, .evaluation-危険 {
+            padding: 8px 16px;
+        }
+
+        .score-信頼:active, .score-注意:active, .score-危険:active,
+        .evaluation-信頼:active, .evaluation-注意:active, .evaluation-危険:active {
+            box-shadow: none;
+            transform: translate(3px, 3px);
+        }
+        
+        #overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            z-index: 10;
+
+            opacity: 0;
+            visibility: hidden;
+
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+        #overlay.is-visible {
+            opacity: 1;
+            visibility: visible;
+        }
+        #modal-content {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20;
+            font-size: 200px;
+
+            opacity: 0;
+            visibility: hidden;
+
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+        #modal-content.is-visible {
+            opacity: 1;
+            visibility: visible;
+        }
+        
+    </style>
+</head>
+<body>
+    <h3>Fathom Analysis</h3>
+    <div id="result"><p>分析中...</p></div>
+    <a href="#" id="details-link" target="_blank">🔍 詳細</a>
+    <script src="popup.js"></script>
+</body>
+</html>

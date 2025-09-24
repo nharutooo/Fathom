@@ -1,0 +1,318 @@
+/* ===================================
+全体の基本設定 (ダークモード仕様)
+=================================== */
+body {
+    height: 100vh;
+    margin: 0;
+    flex-direction: column;
+    align-items: center;
+    display: flex;
+    font-family: 'Poppins', Arial, sans-serif; /* Poppinsを優先フォントに */
+    position: relative;
+    /* 基本の背景と文字色をダークモードに設定 */
+    background: #212121; /* 単色の濃いグレーを基本に */
+    color: #e0e0e0; /* 基本の文字色を明るいグレーに */
+}
+
+/* ===================================
+入口ページの要素
+=================================== */
+h1 { /* Fathomのロゴ */
+    position: absolute;
+    top: 10%;
+    transform: translateY(-50%);
+    margin-bottom: 0;
+    color: #ffffff; /* 文字を白に変更 */
+    font-size: 150px;
+    font-weight: bold;
+    font-family: 'Anton', sans-serif;
+    /* 白い縁取りは不要なので、少しだけ影をつけて立体感を出す */
+    text-shadow: 0px 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+label { /* 「URLを入力してください」 */
+    font-size: 35px;
+    font-family: 'Poppins', sans-serif;
+    font-weight: 900;
+    color: white;
+    text-shadow: 0 0 5px rgba(0,0,0,0.7); /* 影を少しぼかして柔らかく */
+}
+
+input[type="text"] {
+    width: 1000px;
+    padding: 12px 16px; /* 少し余白を増やす */
+    font-size: 20px;
+    border: 2px solid #555; /* 枠線を明るいグレーに */
+    box-shadow: 0 0 10px rgba(0,0,0,0.5);
+    background-color: #333; /* 背景を暗いグレーに */
+    color: #f0f0f0; /* 入力文字を明るいグレーに */
+    border-radius: 8px;
+    outline: none;
+    transition: all 0.2s ease-in-out; /* ホバー時のアニメーションを追加 */
+}
+
+input[type="text"]:hover,
+input[type="text"]:focus {
+    border-color: #6fa8dc; /* ホバー/フォーカス時に青く光らせる */
+    box-shadow: 0 0 8px #6fa8dc;
+}
+
+button {
+    padding: 12px 24px; /* ボタンを少し大きく */
+    font-size: 18px;
+    font-weight: bold;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    /* 「合計スコア」の成功色と統一感を出す */
+    background-color: #2e7d32;
+    color: white;
+}
+button:hover {
+    background-color: #389e3d; /* ホバー時にもう少し明るい緑に */
+}
+
+
+/* ===================================
+結果ページの要素
+=================================== */
+h2 { /* 「チェック結果」 */
+    margin-bottom: 0;
+    color: #f0f0f0; /* 文字を明るいグレーに変更 */
+    font-size: 70px;
+    font-weight: bold;
+    font-family: 'Noto Sans JP', sans-serif;
+    text-shadow: none; /* 白い縁取りは削除 */
+    margin: 0;
+    position: absolute;
+    top: 3%;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+}
+
+#top-right-link {
+    position: absolute;
+    top: 5%;
+    right: 10%;
+    font-size: 26px;
+    text-decoration: none;
+    font-family: 'Poppins', sans-serif;
+    color: #a0c4ff; /* リンク色を明るい青に */
+    transition: color 0.2s;
+}
+#top-right-link:hover {
+    color: #cce0ff; /* ホバーでさらに明るく */
+}
+
+.result-table {
+    width: 95%;
+    max-width: 1800px;
+    margin: 160px auto 30px auto;
+    border-collapse: collapse;
+    font-size: min(1.8vw, 24px);
+    font-family: 'Poppins', sans-serif;
+    /* テーブル全体をダークモード化 */
+    background-color: #2c2c2c;
+    box-shadow:
+    0 0 0 0.7px #f0f0f0,
+    0 4px 15px rgba(0, 0, 0, 0.4);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.result-table th,
+.result-table td {
+    border: 1px solid #888; /* 枠線を明るめのグレーに */
+    padding: 16px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.result-table td:nth-child(1) {
+    width: 13%; /* 1列目: 判定項目 */
+}
+.result-table td:nth-child(2) {
+    width: 35%; /* 2列目: 結果 */
+}
+.result-table td:nth-child(3) {
+    width: 45%; /* 3列目: 判定基準・説明 */
+}
+.result-table td:nth-child(4) {
+    width: 7%; /* 4列目: スコア / 評価 */
+}
+
+.result-table th {
+    background-color: #333; /* ヘッダー背景を少し明るい黒に */
+    color: #ffffff;
+    font-weight: bold;
+}
+
+.result-table td {
+    background-color: transparent; /* セルの背景は透明に */
+    color: #e0e0e0; /* 文字を明るいグレーに */
+}
+
+.result-table tr:nth-child(even) td {
+    background-color: rgba(255, 255, 255, 0.03); /* 交互の背景は、ほんのわずかに明るく */
+}
+
+th.table-title {
+    font-size: 35px;
+    text-align: center;
+}
+
+/* ===================================
+合計スコア行の最終スタイル
+=================================== */
+
+/* 合計スコア行の全セル共通のスタイル */
+.total-score-row td {
+    font-weight: bold;
+    vertical-align: middle; /* セルの内容を上下中央揃えにする */
+    padding-top: 20px;
+    padding-bottom: 20px;
+}
+
+/* 1番目のセル（「合計スコア」の文字）のスタイル */
+.total-score-row td:nth-child(1) {
+    font-size: 30px;
+    text-align: center;
+}
+
+/* 2番目のセル（点数）のスタイル */
+.total-score-row td:nth-child(2) {
+    font-size: 50px;
+    text-align: center;
+}
+
+/* 3番目のセル（コメント）のスタイル */
+.total-score-row td:nth-child(3) {
+    font-size: 30px;
+    text-align: left;
+}
+.total-score-row.evaluation-信頼 td { background: linear-gradient(to top, #33CC00, #006400); color: #ffffff; }
+.total-score-row.evaluation-注意 td { background: linear-gradient(to top, #ffff99, #ffcc00); color: #2c2c2c; }
+.total-score-row.evaluation-危険 td { background: linear-gradient(to top, #ff3333, #990000); color: #ffffff; }
+
+.total-evaluation-row td {
+    font-weight: bold;
+    vertical-align: middle;
+    padding: 20px;
+}
+
+.total-evaluation-row td:nth-child(1) {
+    font-size: 30px;
+    text-align: center;
+}
+
+.total-evaluation-row td:nth-child(2) {
+    font-size: 50px;
+    text-align: center;
+}
+
+.total-evaluation-row td:nth-child(3) {
+    font-size: 30px;
+    text-align: left;
+}
+/* 評価に応じた背景色 */
+.evaluation-信頼 { background: linear-gradient(to top, #33CC00, #339900); color: #ffffff; } 
+.evaluation-注意 { background: linear-gradient(to top, #ffff99, #ffcc00); color: #2c2c2c; } 
+.evaluation-危険 { background: linear-gradient(to top right, #cd5c5c, #990000); color: #ffffff; } 
+
+.detail-link {
+    font-size: 16px;
+    font-family: 'Poppins', sans-serif;
+    text-decoration: underline;
+    color: #a0c4ff; /* リンク色を統一 */
+    cursor: pointer;
+    margin-left: 8px;
+}
+.detail-link:hover {
+    color: #cce0ff;
+}
+
+/* ===================================
+モーダル（ポップアップ）のダークモード化
+=================================== */
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    background-color: rgba(0, 0, 0, 0.7); /* 背景オーバーレイを少し濃く */
+    /* ★★★ フェードイン・アウトのための設定 ★★★ */
+    opacity: 0; /* 初期状態は透明 */
+    transition: opacity 0.3s ease-in-out; /* 0.3秒かけて透明度を変化させる */
+}
+
+/* ★★★ JSでこのクラスが付くと、フェードインが始まる ★★★ */
+.modal.show {
+    opacity: 1; /* 不透明にする */
+}
+
+.modal-content {
+    background-color: #333; /* モーダルの背景を暗く */
+    color: #e0e0e0; /* モーダルの文字を明るく */
+    margin: 10% auto;
+    padding: 20px;
+    border: 1px solid #555; /* 枠線を設定 */
+    width: 90%;
+    max-width: 800px;
+    font-size: 22px;
+    border-radius: 10px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    position: relative;
+    /* ★★★ スライドインのための設定 ★★★ */
+    transform: translateY(-30px); /* 初期状態は少し上にある */
+    transition: transform 0.3s ease-in-out; /* 0.3秒かけて位置を変化させる */
+}
+
+.close {
+    float: right;
+    font-size: 28px;
+    font-weight: bold;
+    cursor: pointer;
+    color: #aaa; /* 閉じるボタンの色 */
+    transition: color 0.2s;
+}
+.close:hover {
+    color: white; /* ホバーで白く */
+}
+
+/* formとh1の位置調整用の残骸（もし不要なら削除） */
+form {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-direction: column;
+}
+
+/* ===================================
+ブラウザの自動入力（オートフィル）対策
+=================================== */
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+
+/*
+* 重要：これが「ハック」の核心部分です。
+* ブラウザが強制的にかける白い背景の上に、
+* 非常に大きな「内側の影」を、私たちの好きな色で描画して、
+* 無理やり上書きしています。
+*/
+box-shadow: 0 0 0 50px #333 inset !important;
+
+/* 文字の色も、私たちのテーマに合わせて明るい色を強制的に指定します */
+-webkit-text-fill-color: #f0f0f0 !important;
+}

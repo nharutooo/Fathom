@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>チェック結果</title>
+    <!-- メインのCSSファイルを読み込む -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <!-- 必要なGoogleフォントを読み込む -->
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@700&display=swap" rel="stylesheet">
+    
+    <script src="{{ url_for('static', filename='js/modal.js') }}" defer></script>
+</head>
+<body>
+
+    <h2>チェック結果</h2>
+    <a href="/" id="top-right-link">別のURLをチェックする</a>
+
+    {% if error %}
+        <div class="error-box">
+            <p><strong>エラーが発生しました</strong></p>
+            <p>{{ error }}</p>
+            <a href="/" class="back-button">&larr; 戻る</a>
+        </div>
+    {% else %}
+        <!-- サイト信頼性分析テーブル -->
+        <table class="result-table">
+            <tr>
+                <th colspan="4" class="table-title">サイト信頼性分析</th>
+            </tr>
+            <tr>
+                <th>判定項目</th>
+                <th>結果</th>
+                <th>判定基準・説明</th>
+                <th>スコア</th>
+            </tr>
+            <tr>
+                <td>URL</td>
+                <td>{{ url }}</td>
+                <td>チェック対象のURLです</td>
+                <td>-</td>
+            </tr>
+            <tr>
+                <td>タイトル</td>
+                <td>{{ title }}</td>
+                <td>Webサイトのタイトルです</td>
+                <td>-</td>
+            </tr>
+            {% for row in site_reliability.details %}
+            <tr>
+                <td>{{ row.項目 }}</td>
+                <td>{{ row.結果 | safe }}</td>
+                <td>
+                    {{ row.説明 | safe }}
+                    <span class="detail-link" onclick="openModal(document.getElementById('detail-{{ loop.index }}').innerHTML)">🔍 詳細</span>
+                </td>
+                <td>{{ row.得点 }}/{{ row.満点 }}</td>
+            </tr>
+            {% endfor %}
+            <tr class="total-score-row evaluation-{{ site_reliability.evaluation }}">
+                <td>合計スコア</td>
+                <td>{{ site_reliability.score }} / 100</td>
+                <td colspan="2">
+                    {{ site_reliability.comment }}
+                    <span class="detail-link" onclick="openModal(document.getElementById('total-score-details-content').innerHTML)">🔍 詳細</span>
+                </td>
+            </tr>
+        </table>
+
+        <!-- コンテンツ分析テーブル -->
+        <table class="result-table">
+            <tr>
+                <th colspan="4" class="table-title">コンテンツ分析</th>
+            </tr>
+            <tr>
+                <th>チェック項目</th>
+                <th>結果</th>
+                <th>判定基準・説明</th>
+                <th>評価</th>
+            </tr>
+            {% for finding in content_analysis.findings %}
+            <tr>
+                <td>{{ finding.check_item }}</td>
+                <td>{{ finding.result | safe }}</td>
+                <td>
+                    {{ finding.description }}
+                    <span class="detail-link" onclick="openModal(document.getElementById('detail-content-{{ loop.index }}').innerHTML)">🔍 詳細</span>
+                </td>
+                <td>{{ finding.evaluation }}</td>
+            </tr>
+            {% endfor %}
+            <tr class="total-evaluation-row evaluation-{{ content_analysis.overall }}">
+                <td>総合評価</td>
+                <td>{{ content_analysis.overall }}</td>
+                <td colspan="2">
+                    {{ content_analysis.comment }}
+                    <span class="detail-link" onclick="openModal(document.getElementById('total-evaluation-details-content').innerHTML)">🔍 詳細</span>
+                </td>
+            </tr>
+        </table>
+    {% endif %}
+
+    <!-- モーダルウィンドウ用のHTML -->
+    <div id="modal" class="modal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <div id="modal-text"></div>
+        </div>
+    </div>
+
+    <!-- 各項目の詳細説明（非表示） -->
+    {% if not error %}
+        {% for row in site_reliability.details %}
+            <div id="detail-{{ loop.index }}" style="display: none;">{{ row.詳細 | safe }}</div>
+        {% endfor %}
+
+        <!-- 合計スコアの詳細 -->
+        <div id="total-score-details-content" style="display: none;">
+            <p><strong>85点以上: 非常に信頼性が高い</strong><br>
+                HTTPS、信頼できるCA、適切なドメインなど、セキュリティと信頼性に関する主要な項目をクリアしています。安心して情報を閲覧したり、サービスを利用したりできます。</p>
+            <hr>
+            <p><strong>65〜84点: 高い信頼性</strong><br>
+                全体的に信頼できますが、証明書の種類がドメイン認証(DV)であったり、最終更新日が不明であったりするなど、いくつかの小さな注意点が含まれます。一般的な情報収集には問題ありませんが、重要な取引の前には詳細を確認することをおすすめします。</p>
+            <hr>
+            <p><strong>40〜64点: 注意が必要</strong><br>
+                信頼性にいくつかの懸念事項が見られます。HTTPS化されていない、信頼リストにないCAから証明書が発行されているなどの可能性があります。このサイトで個人情報を入力したり、金銭的な取引を行ったりするのは慎重になるべきです。</p>
+            <hr>
+            <p><strong>39点以下: 信頼性が低い・危険</strong><br>
+                サイトの信頼性に関する重要な項目で問題が検出されました。フィッシングサイトやマルウェアサイトの可能性も否定できません。セキュリティリスクが高いため、このサイトの利用は推奨されません。</p>
+        </div>
+        
+        <!-- コンテンツ分析の詳細 -->
+        {% for finding in content_analysis.findings %}
+            <div id="detail-content-{{ loop.index }}" style="display: none;">{{ finding.detail | safe }}</div>
+        {% endfor %}
+        
+        <!-- コンテンツ分析の総合評価の詳細 -->
+        <div id="total-evaluation-details-content" style="display: none;">
+            <p><strong>信頼:</strong><br>
+                危険が0かつ注意が2つ未満です。全体的にかなり信頼できる内容です。この記事は安心して信じて大丈夫だと言えます。</p>
+            <hr>
+            <p><strong>注意:</strong><br>
+                著者情報が不明、タイトルが扇情的であるなど、信頼性を損なう可能性のある注意点が2つ以上見られます。ただし、危険は0です。注意の項目にもよりますが、比較的信頼はできます。内容を鵜呑みにせず、慎重に読み進めることを推奨します。</p>
+            <hr>
+            <p><strong>危険:</strong><br>
+                断定的な表現が多用されていたり、関連情報が0件など、危険が1つ以上あり、フェイクニュースや意図的な偽情報に典型的に見られます。その情報を信じることは推奨されません。</p>
+        </div>
+    {% endif %}
+    
+</body>
+</html>
+
