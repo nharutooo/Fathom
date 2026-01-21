@@ -16,12 +16,10 @@ Including another URLconf
 """
 
 from django.contrib import admin
-from django.urls import path, include  # <-- 1. include をインポート
+from django.urls import path, include
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    # ↓↓↓ 2. この行を追加 ↓↓↓
-    #    / (ルートURL) に来たリクエストを、
-    #    analysis/urls.py に転送する
+    
     path('', include('analysis.urls')), 
 ]

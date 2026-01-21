@@ -1,5 +1,6 @@
 import "./globals.css";
 import { Anton, Poppins, Noto_Sans_JP } from "next/font/google";
+import type { Metadata } from "next";
 
 // 1. フォントをGoogleから読み込む設定
 const anton = Anton({
@@ -20,11 +21,14 @@ const notoSansJP = Noto_Sans_JP({
   variable: "--font-noto-sans-jp",
 });
 
-export const metadata = {
-  title: "Fathom - Web Reliability Analyzer",
-  description: "Analyze the reliability of any website with AI.",
+export const metadata: Metadata = {
+  title: "Fathom | 真実を見抜くAI分析ツール",
+  description:
+    "ニュース、画像、動画の真偽をAIが瞬時に判定するマルチモーダル検証ツール。",
+  icons: {
+    icon: "/favicon.ico",
+  },
 };
-
 export default function RootLayout({
   children,
 }: {

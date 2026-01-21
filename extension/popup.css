@@ -1,0 +1,193 @@
+@import url("https://fonts.googleapis.com/css2?family=Anton&family=Poppins:wght@400;700&display=swap");
+
+body {
+  width: 340px; /* コメントが入るので少し幅を広げました */
+  margin: 0;
+  padding: 20px;
+  background-color: #0a0a0a;
+  color: #ffffff;
+  font-family: "Poppins", sans-serif;
+}
+
+/* ヘッダーなどはそのまま */
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.brand {
+  font-family: "Anton", sans-serif;
+  font-size: 32px;
+  margin: 0;
+  letter-spacing: 1px;
+  background: linear-gradient(to bottom, #ffffff, #888888);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  background-color: #22c55e;
+  border-radius: 50%;
+  box-shadow: 0 0 10px #22c55e;
+}
+
+/* カードデザイン修正 */
+.card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 16px; /* 余白を少し広げました */
+  margin-bottom: 16px;
+  transition: background 0.2s;
+}
+
+.card:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* ヘッダー部分（タイトルとバッジを横並びにする用） */
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.card-title {
+  font-size: 14px;
+  font-weight: bold;
+  color: #cccccc;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* コメントエリア（新規追加） */
+.comment-box {
+  font-size: 12px;
+  color: #aaaaaa;
+  line-height: 1.5;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* バッジ設定 */
+.badge {
+  font-size: 12px;
+  font-weight: bold;
+  padding: 4px 10px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+}
+
+.badge-trust {
+  background-color: rgba(34, 197, 94, 0.1);
+  color: #4ade80;
+  border-color: #22c55e;
+}
+
+.badge-caution {
+  background-color: rgba(234, 179, 8, 0.1);
+  color: #facc15;
+  border-color: #eab308;
+}
+
+.badge-danger {
+  background-color: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  border-color: #ef4444;
+}
+
+.badge-none {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #666;
+  border-color: #444;
+}
+
+/* 詳細ボタン */
+.detail-btn {
+  display: block;
+  width: 100%;
+  padding: 12px 0;
+  margin-top: 20px;
+  text-align: center;
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+  color: white;
+  text-decoration: none;
+  font-weight: bold;
+  border-radius: 8px;
+  font-size: 14px;
+  transition: opacity 0.2s;
+}
+
+.detail-btn:hover {
+  opacity: 0.9;
+}
+
+.detail-btn.disabled {
+  background: #333;
+  color: #666;
+  pointer-events: none;
+}
+
+/* ロード画面のコンテナ */
+.loading-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px; /* 拡張機能用に少し高さを確保 */
+  color: white;
+}
+
+/* くるくる回るリング (Tailwind: border-t-4 border-b-4 border-green-500 rounded-full) */
+.spinner {
+  width: 64px; /* h-16 */
+  height: 64px; /* w-16 */
+  border: 4px solid transparent; /* ベースは透明 */
+  border-top-color: #22c55e; /* 上: 緑 */
+  border-bottom-color: #22c55e; /* 下: 緑 */
+  border-radius: 50%; /* rounded-full */
+  margin-bottom: 1rem; /* mb-4 */
+  animation: spin 1s linear infinite; /* animate-spin */
+}
+
+/* テキスト (Tailwind: text-xl font-anton tracking-widest animate-pulse) */
+.loading-text {
+  font-family: "Anton", sans-serif; /* font-anton */
+  font-size: 1.25rem; /* text-xl (20px) */
+  letter-spacing: 0.1em; /* tracking-widest */
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; /* animate-pulse */
+  margin: 0;
+}
+
+/* アニメーション定義 */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* エラー */
+.error-msg {
+  color: #ef4444;
+  text-align: center;
+  font-size: 13px;
+  background: rgba(239, 68, 68, 0.1);
+  padding: 10px;
+  border-radius: 8px;
+}

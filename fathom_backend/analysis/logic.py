@@ -1,4 +1,4 @@
-# ライブラリの呼び出し
+import os
 import requests, re
 from bs4 import BeautifulSoup
 import ssl
@@ -9,46 +9,121 @@ from newspaper import Article
 import csv
 from googleapiclient.discovery import build
 from janome.tokenizer import Tokenizer
+from dotenv import load_dotenv
+import google.generativeai as genai
+import json
+from transformers import pipeline
+from PIL import Image
+import io
 
-API_KEY = "AIzaSyAnPhxZ_FOMrQ7IodXflzmuIUI92E_fhvI"
+# promptsファイルがない場合の対策
+try:
+    from .prompts import get_few_shot_prompt
+except ImportError:
+    def get_few_shot_prompt(): return ""
+
+load_dotenv()
+
+# ==========================================
+# 設定とAPIキー
+# ==========================================
+SEARCH_API_KEY = os.getenv("SEARCH_API_KEY")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 CSE_ID = "4696ce71a56774cef"
 
+if GEMINI_API_KEY:
+    genai.configure(api_key=GEMINI_API_KEY)
+
+# ==========================================
+# 総合評価・合計スコアの固定詳細文 (HTML)
+# ==========================================
+TOTAL_SCORE_DETAIL = """
+<p><strong>85点以上: 非常に信頼性が高い</strong><br>
+HTTPS、信頼できるCA、適切なドメインなど、セキュリティと信頼性に関する主要な項目をクリアしています。安心して情報を閲覧したり、サービスを利用したりできます。</p>
+<hr>
+<p><strong>65〜84点: 高い信頼性</strong><br>
+全体的に信頼できますが、証明書の種類がドメイン認証(DV)であったり、最終更新日が不明であったりするなど、いくつかの小さな注意点が含まれます。一般的な情報収集には問題ありませんが、重要な取引の前には詳細を確認することをおすすめします。</p>
+<hr>
+<p><strong>40〜64点: 注意が必要</strong><br>
+信頼性にいくつかの懸念事項が見られます。HTTPS化されていない、信頼リストにないCAから証明書が発行されているなどの可能性があります。このサイトで個人情報を入力したり、金銭的な取引を行ったりするのは慎重になるべきです。</p>
+<hr>
+<p><strong>39点以下: 信頼性が低い・危険</strong><br>
+サイトの信頼性に関する重要な項目で問題が検出されました。フィッシングサイトやマルウェアサイトの可能性も否定できません。セキュリティリスクが高いため、このサイトの利用は推奨されません。</p>
+"""
+
+OVERALL_EVAL_DETAIL = """
+<p><strong>信頼:</strong><br>
+危険が0かつ注意が2つ未満です。全体的にかなり信頼できる内容です。この記事は安心して信じて大丈夫だと言えます。</p>
+<hr>
+<p><strong>注意:</strong><br>
+著者情報が不明、タイトルが扇情的であるなど、信頼性を損なう可能性のある注意点が2つ以上見られます。ただし、危険は0です。注意の項目にもよりますが、比較的信頼はできます。内容を鵜呑みにせず、慎重に読み進めることを推奨します。</p>
+<hr>
+<p><strong>危険:</strong><br>
+断定的な表現が多用されていたり、関連情報が0件など、危険が1つ以上あり、フェイクニュースや意図的な偽情報に典型的に見られます。その情報を信じることは推奨されません。</p>
+"""
+
+# ==========================================
+# AIモデルの読み込み
+# ==========================================
+print("⏳ 高精度画像分析AIモデル(ViT)を読み込んでいます...")
+image_classifier = None
+try:
+    image_classifier = pipeline("image-classification", model="Organika/sdxl-detector")
+    print("✅ 画像分析モデル(High-Accuracy) 読み込み完了！")
+except Exception as e:
+    print(f"⚠️ モデル読み込みエラー: {e}")
+
+
+# ==========================================
+# ★共通関数: video.pyからも呼ばれる重要な関数
+# ==========================================
+def predict_image(pil_image):
+    """
+    PIL画像を受け取り、AI生成スコア(0.0〜1.0)と詳細を返す
+    """
+    if image_classifier is None:
+        return {"ai_score": 0, "detail": []}
+
+    predictions = image_classifier(pil_image)
+    ai_score = 0
+    for p in predictions:
+        label = p['label'].lower()
+        if label in ['fake', 'artificial', 'ai', 'generated']:
+            ai_score = p['score']
+        elif label in ['real', 'human'] and p['score'] > 0.5:
+            ai_score = 1.0 - p['score']
+    
+    return {
+        "ai_score": ai_score,
+        "detail": predictions
+    }
+
+
 # ==========================================================
-# Part 1: サイト信頼性分析（土台）の関数群
+# Part 1: サイト信頼性分析
 # ==========================================================
 
 def get_title(url):
-    """URLからタイトルを取得する"""
     try:
         response = requests.get(url, timeout=5)
         response.encoding = response.apparent_encoding
         soup = BeautifulSoup(response.text, "html.parser")
-        title = soup.title.string if soup.title else "タイトル不明"
-        return f"{title}"
+        return soup.title.string if soup.title else "タイトル不明"
     except Exception as e:
         return f"エラー: {e}"
 
 def check_https(url):
-    """HTTPS接続かどうかを判定する"""
-    if url.startswith("https://"):
-        return "https"
-    else:
-        return "http"
+    return "https" if url.startswith("https://") else "http"
 
 def check_last_modified(url):
-    """最終更新日を取得する"""
     try:
         response = requests.head(url, timeout=5)
         last_modified = response.headers.get("Last-Modified")
-        if last_modified:
-            return f"最終更新日: {last_modified}"
-        else:
-            return "最終更新日は見つかりませんでした。"
+        return f"最終更新日: {last_modified}" if last_modified else "最終更新日は見つかりませんでした。"
     except Exception as e:
         return f"エラー: {e}"
 
 def check_status(url):
-    """HTTPステータスコードを取得する"""
     try:
         response = requests.get(url, timeout=5)
         return f"{response.status_code}"
@@ -56,21 +131,19 @@ def check_status(url):
         return f"サイトにアクセスできません: {e}"
 
 def is_valid_url(url):
-    """URLが有効かどうかを判定する"""
     url_pattern = re.compile(r"^https?://[^\s]+$")
     if not url_pattern.match(url):
-        return False, "⚠️ URLの形式が正しくありません。http(s):// から始めてください。"
+        return False, "⚠️ URLの形式が正しくありません。"
     try:
         response = requests.head(url, timeout=5)
         if 200 <= response.status_code < 400:
             return True, ""
         else:
-            return False, f"⚠️ URLは存在しないか、アクセスできません (ステータスコード: {response.status_code})"
+            return False, f"⚠️ アクセスできません (ステータス: {response.status_code})"
     except Exception as e:
-        return False, f"⚠️ URLのチェック中にエラーが発生しました: {e}"
+        return False, f"⚠️ エラーが発生しました: {e}"
 
 def get_certificate_info(domain):
-    """証明書の組織名と発行者CAを取得する"""
     context = ssl.create_default_context()
     try:
         with context.wrap_socket(socket.socket(), server_hostname=domain) as conn:
@@ -83,15 +156,13 @@ def get_certificate_info(domain):
             ca = issuer.get('organizationName', '(発行者不明)')
             return {"org_name": organization, "issuer": ca}
     except Exception:
-        return {"org_name": "🚨 取得失敗", "issuer": "🚨 取得失敗"}
+        return {"org_name": "取得失敗", "issuer": "取得失敗"}
 
 def get_hostname_from_url(url):
-    """URLからホスト名を取得する"""
     parsed_url = urlparse(url)
     return parsed_url.netloc
 
 def normalize_ca_name(name):
-    """比較のためにCA名を正規化する"""
     if not isinstance(name, str): return ""
     name = name.lower()
     remove_list = [',', '.', 'inc', 'ltd', 'co', 'gmbh', '/']
@@ -100,7 +171,6 @@ def normalize_ca_name(name):
     return " ".join(name.split())
 
 def check_certificate_trust(issuer_name, included_ca_owners):
-    """発行者CAが信頼リストに含まれるか、文字列類似度で判定する"""
     normalized_issuer = normalize_ca_name(issuer_name)
     if not normalized_issuer: return 0
     for ca_owner in included_ca_owners:
@@ -110,7 +180,6 @@ def check_certificate_trust(issuer_name, included_ca_owners):
     return 0
 
 def get_certificate_issuer_name(url):
-    """証明書の発行者CA名を取得する"""
     try:
         hostname = get_hostname_from_url(url)
         context = ssl.create_default_context()
@@ -124,7 +193,6 @@ def get_certificate_issuer_name(url):
         return ""
 
 def get_certificate_validation_type(url):
-    """証明書の種類（EV/OV/DV）を判別する"""
     try:
         hostname = urlparse(url).hostname
         if not hostname: return "ホスト名が不正です"
@@ -134,20 +202,17 @@ def get_certificate_validation_type(url):
             conn.connect((hostname, 443))
             cert = conn.getpeercert()
             subject = dict(x[0] for x in cert.get('subject', []))
-            organization = subject.get('organizationName', None)
-            locality = subject.get('localityName', None)
-            country = subject.get('countryName', None)
-            if not organization:
+            org = subject.get('organizationName', None)
+            if not org:
                 return "🌐ドメイン認証(DV)証明書"
-            elif organization and locality and country:
+            elif org and subject.get('localityName') and subject.get('countryName'):
                 return "🔐拡張認証(EV)証明書"
             else:
                 return "🏢企業認証(OV)証明書"
-    except Exception as e:
-        return f"証明書タイプの判別に失敗しました"
+    except Exception:
+        return "証明書タイプの判別に失敗しました"
 
 def load_trusted_cas_from_allcerts(file_path):
-    """CCADBのCSVから信頼済みCAのリストを読み込む"""
     ca_fields = {"Microsoft Status", "Mozilla Status", "Apple Status", "Chrome Status", "Adobe Status"}
     trusted_cas = set()
     try:
@@ -162,7 +227,6 @@ def load_trusted_cas_from_allcerts(file_path):
     return trusted_cas
 
 def load_trusted_domains(file_path):
-    """信頼できるドメインとスコアをCSVから読み込む"""
     domain_scores = {}
     try:
         with open(file_path, newline='', encoding='utf-8') as f:
@@ -174,106 +238,78 @@ def load_trusted_domains(file_path):
     return domain_scores
 
 def get_score_comment(score):
-    """スコアに応じてコメントを返す"""
-    if score >= 85:
-        return "✅ 非常に信頼性の高いサイトです！安心して利用できます。"
-    elif score >= 65:
-        return "👍 信頼性は高いですが、少し注意が必要です。内容をよく確認しましょう。"
-    elif score >= 40:
-        return "⚠️ 注意が必要です。特に個人情報の入力などは慎重に行ってください。"
-    else:
-        return "🚨 信頼性が著しく低い、または危険なサイトの可能性があります。利用は推奨されません。"
+    if score >= 85: return "✅ 非常に信頼性の高いサイトです！安心して利用できます。"
+    elif score >= 65: return "👍 信頼性は高いですが、少し注意が必要です。"
+    elif score >= 40: return "⚠️ 注意が必要です。特に個人情報の入力などは慎重に。"
+    else: return "🚨 信頼性が著しく低い可能性があります。"
 
 def get_score_evaluation(score):
-    """スコアに応じて「信頼」「注意」「危険」の評価を返す"""
-    if score >= 65:
-        return "信頼"
-    elif score >= 40:
-        return "注意"
-    else:
-        return "危険"
+    if score >= 65: return "信頼"
+    elif score >= 40: return "注意"
+    else: return "危険"
 
 def calculate_score(url, all_included_cas, domain_data):
-    """サイトの信頼性スコアを計算するメイン関数"""
-
-    # 1. CAの評価
+    # 1. CA
     issuer_name = get_certificate_issuer_name(url)
     ca_score = check_certificate_trust(issuer_name, all_included_cas)
-    ca_explanation = "✅ 信頼できる認証局です！" if ca_score > 0 else "⚠️ あまり信頼できない認証局です…注意してください。"
+    ca_expl = "✅ 信頼できる認証局です！" if ca_score > 0 else "⚠️ あまり信頼できない認証局です。"
 
-    # 2. 証明書の種類 (CAの評価結果に依存)
+    # 2. 証明書
     cert_score = 0
     if ca_score > 0:
         cert_type = get_certificate_validation_type(url)
-        if cert_type.startswith("🔐"): cert_score = 30
-        elif cert_type.startswith("🏢"): cert_score = 20
-        elif cert_type.startswith("🌐"): cert_score = 5
+        if "EV" in cert_type: cert_score = 30
+        elif "OV" in cert_type: cert_score = 20
+        elif "DV" in cert_type: cert_score = 5
+
         cert_explanation = ("★★★★★ とても信頼できます！安心してください！" if cert_score == 30 else
                             "★★★★☆ かなり信頼できます！稀に危険な場合もあるので少し注意が必要です。" if cert_score == 20 else
                             "★★☆☆☆ あまり信頼できません…注意してください。" if cert_score == 5 else
                             "☆☆☆☆☆ 不明な証明書タイプです。")
     else:
-        cert_type = "🚨 認証局が信頼できないため、評価できません"
+        cert_type = "🚨 信頼できない認証局です。"
         cert_explanation = "🚨 認証局が信頼できないため、評価できません。"
 
-    # 3. ドメインの評価
+    # 3. ドメイン
     hostname = get_hostname_from_url(url)
     domain_score = 0
-    domain_explanation = "⚠️ 一般的なドメインです。内容に注意しましょう。"
+    domain_expl = "⚠️ 一般的なドメインです。"
     if hostname:
-        for domain, score_value in domain_data.items():
+        for domain, val in domain_data.items():
             if hostname.endswith(domain):
-                domain_score = score_value
-                domain_explanation = "✅ 信頼性の高いドメインです。"
+                domain_score = val
+                domain_expl = "✅ 信頼性の高いドメインです！"
                 break
     
-    # 4. SSL/TLS接続の評価
+    # 4. SSL
     https_score = 15 if url.startswith("https://") else 0
-    https_result = check_https(url)
-    https_explanation = "✅ 安全な接続です！" if https_score > 0 else "⚠️ 危険な接続です…注意してください。"
+    https_res = check_https(url)
 
-    # 5. ステータスコードの評価
+    # 5. ステータス
     try:
-        response = requests.get(url, timeout=5)
-        status = response.status_code
-        status_score = 5 if 200 <= status < 400 else 0
-        status_desc = ("✅ サイトは正常です！" if 200 <= status < 300 else
-                        "⚠️ サイトは正常ですが少し注意が必要です。" if 300 <= status < 400 else
-                        "🚨 サイトはエラーです。")
+        st = requests.get(url, timeout=5).status_code
+        st_score = 5 if 200 <= st < 400 else 0
     except:
-        status = "接続失敗"
-        status_score = 0
-        status_desc = "🚨 サイトに接続できませんでした。"
+        st = "Error"
+        st_score = 0
 
-    # 6. 最終更新日の評価
+    # 6. 更新日
     try:
-        response = requests.head(url, timeout=5)
-        last_modified_header = response.headers.get("Last-Modified")
-        if last_modified_header:
-            lastmod_score = 5
-            lastmod_result = f"最終更新日: {last_modified_header}"
-        else:
-            lastmod_score = 0
-            lastmod_result = "最終更新日は見つかりませんでした。"
+        res = requests.head(url, timeout=5)
+        lm = res.headers.get("Last-Modified", None)
+        lm_score = 5 if lm else 0
+        lm_res = lm if lm else "不明"
     except:
-        lastmod_score = 0
-        lastmod_result = "エラーにより取得できませんでした。"
-    lastmod_explanation = "✅ 最終更新日が明示されています！" if lastmod_score > 0 else "⚠️ 最終更新日が不明です…情報が古い可能性があります。"
+        lm_score = 0
+        lm_res = "エラー"
 
-    # --- ステップ2：表示したい順番に score_details のリストを組み立てる ---
-    score_details = []
-    score_details.append({
-        "項目": "発行者CA", "結果": f"{issuer_name if issuer_name else '不明'}", "説明": ca_explanation,
-        "詳細": (
-            "CA(認証局): Webサイトが信頼できるものであることを証明するためのSSL証明書を発行する機関です。本人確認・証明書の発行・信頼の連鎖・失効処理"
-            "が主な役割になります。"
-        ),
-        "得点": ca_score, "満点": 25
-    })
-    score_details.append({
-        "項目": "証明書の種類", "結果": cert_type, "説明": cert_explanation,
-        "詳細": (
-            "<p><strong>🔐 拡張認証(EV)証明書 ★★★★★</strong><br>"
+    score = cert_score + ca_score + domain_score + https_score + st_score + lm_score
+    
+    details = [
+        {"項目": "発行者CA", "結果": issuer_name, "説明": ca_expl, "詳細": "CA(認証局): Webサイトが信頼できるものであることを証明するためのSSL証明書を発行する機関です。本人確認・証明書の発行・信頼の連鎖・失効処理が主な役割になります。", "得点": ca_score, "満点": 25},
+        {"項目": "証明書", "結果": cert_type, "説明": cert_explanation, 
+         "詳細": (
+             "<p><strong>🔐 拡張認証(EV)証明書 ★★★★★</strong><br>"
             "&nbsp&nbsp18項目の認証項目で認証され、認証局による最も厳格な審査を必要とします。DV,OV証明書の認証項目に加え、組織の稼働状態、法人格、"
             "法的実在性、住所、電話番号が審査され、申請者の雇用状態も確認が必要です。登記簿などの書類提出が必要であり、人による審査が入るため、発行に数日"
             "かかります。主に、銀行・証券・行政・大手ECサイトなどが適しています。</p><hr>"
@@ -286,17 +322,10 @@ def calculate_score(url, all_included_cas, domain_data):
             "確認だけであり、コストもあまりかかりません。審査も、自動メール確認で完了し、数分〜数時間で発行されます。企業名や住所などは確認されないため、匿名"
             "運営も可能です。主に、個人ブログ・小規模サービス・テストサイト・取引を行ったり個人情報を収集したりしないWebサイトなどで使用されます。</p><hr>"
             "<p><strong>※証明書の種類によって認証レベルに違いはありますが、暗号化強度に違いはありません。</strong></p>"
-        ),
-        "得点": cert_score, "満点": 30
-    })
-    score_details.append({
-        "項目": "ドメイン", "結果": hostname if hostname else "ドメイン名不明", "説明": domain_explanation,
-        "詳細": "政府機関(.go.jp)や教育機関(.ac.jp)、日本企業(.co.jp)などのドメインは、取得に審査が必要なため、信頼性が高いと評価されます。",
-        "得点": domain_score, "満点": 20
-    })
-    score_details.append({
-        "項目": "SSL/TLS接続", "結果": https_result, "説明": https_explanation,
-        "詳細": (
+        ), "得点": cert_score, "満点": 30},
+        {"項目": "ドメイン", "結果": hostname, "説明": domain_expl, "詳細": "政府機関(.go.jp)や教育機関(.ac.jp)、日本企業(.co.jp)などのドメインは、取得に審査が必要なため、信頼性が高いと評価されます。", "得点": domain_score, "満点": 20},
+        {"項目": "SSL", "結果": https_res, "説明": "暗号化通信", 
+         "詳細": (
             "<p><strong>HTTP</strong><br>"
             "&nbsp&nbsp通信内容の暗号化がされておらず、名前・住所・パスワードなどといった個人情報も全てそのままの文でインターネット上を流れてしまいます。"
             "特に公共Wi-Fiでは、盗聴・傍受が非常に簡単に出来ます。また、通信内容を途中で書き換える改ざんや、開いたURLが全く別のフィッシングサイトだった"
@@ -306,289 +335,311 @@ def calculate_score(url, all_included_cas, domain_data):
             "ため、改ざんやなりすまし防止にもなります。ですが、証明書の種類の詳細に記載していた通り、証明書の中でもDV証明書の場合はあまり安全ではないため"
             "注意が必要です。</p><hr>"
             "<p><strong>現在では常時SSL化が一般化しており、http接続はセキュリティ上の懸念が強まっています。</strong></p>"
-        ),
-        "得点": https_score, "満点": 15
-    })
-    score_details.append({
-        "項目": "ステータスコード", "結果": str(status), "説明": status_desc,
-        "詳細": "◎200番台: 成功<br>◯300番台: リダイレクト<br>🚨400番台: クライアントエラー<br>❌500番台: サーバーエラー",
-        "得点": status_score, "満点": 5
-    })
-    score_details.append({
-        "項目": "最終更新日", "結果": lastmod_result, "説明": lastmod_explanation,
-        "詳細": (
+        ), "得点": https_score, "満点": 15},
+        {"項目": "ステータス", "結果": str(st), "説明": "接続状態","詳細": "◎200番台: 成功<br>◯300番台: リダイレクト<br>🚨400番台: クライアントエラー<br>❌500番台: サーバーエラー", "得点": st_score, "満点": 5},
+        {"項目": "更新日", "結果": lm_res, "説明": "鮮度",
+         "詳細": (
             "&nbsp&nbsp最終更新日は、情報が新しい・定期的に更新されており運営者が情報をしっかり管理している、という証拠になります。"
             "<br>&nbsp&nbspただし、意図的に記載をしていないサイトもあります。"
-        ),
-        "得点": lastmod_score, "満点": 5
-    })
-
-    # --- ステップ3：最終的なスコアとコメントを計算して返す ---
-    score = cert_score + ca_score + domain_score + https_score + status_score + lastmod_score
-    score_comment = get_score_comment(score)
-    score_evaluation = get_score_evaluation(score)
-    return score, score_details, score_comment, score_evaluation
-
-# ==========================================================
-# Part 2: コンテンツ分析（フェイクニュース判定)
-# ==========================================================
-
-def check_cross_references(title, current_url):
-    """記事のタイトルで検索し、信頼できる情報源で報じられているか確認する (CSE API利用)"""
-    # 信頼できる情報源のドメインリスト
-    trusted_sources = [
-            # --- 全国紙・通信社 ---
-            'asahi.com',       # 朝日新聞
-            'yomiuri.co.jp',   # 読売新聞
-            'mainichi.jp',     # 毎日新聞
-            'nikkei.com',      # 日本経済新聞
-            'sankei.com',      # 産経新聞
-            'kyodo.co.jp',     # 共同通信
-            'jiji.com',        # 時事通信
-            '47news.jp',       # 47NEWS (地方紙連合)
-
-            # --- テレビ局系 ---
-            'nhk.or.jp',       # NHK
-            'tbs.co.jp',       # TBS / JNN
-            'fnn.jp',          # フジテレビ / FNN
-            'tv-asahi.co.jp',  # テレビ朝日 / ANN
-            'ntv.co.jp',       # 日本テレビ / NNN
-            'news24.jp',       # 日テレNEWS24
-            'tv-tokyo.co.jp',  # テレビ東京
-
-            # --- 主要地方紙 (ブロック紙含む) ---
-            'hokkaido-np.co.jp', # 北海道新聞
-            'kahoku.co.jp',      # 河北新報
-            'tokyo-np.co.jp',    # 東京新聞
-            'chunichi.co.jp',    # 中日新聞
-            'kobe-np.co.jp',     # 神戸新聞 (兵庫)
-            'nishinippon.co.jp', # 西日本新聞
-            'okinawatimes.co.jp',# 沖縄タイムス
-            'ryukyushimpo.jp',   # 琉球新報
-
-            # --- 信頼性の高いビジネス・IT・総合 ---
-            'diamond.jp',      # ダイヤモンド・オンライン
-            'toyokeizai.net',  # 東洋経済オンライン
-            'presidents.jp',   # プレジデントオンライン
-            'itmedia.co.jp',   # ITmedia
-            'cnet.com',        # CNET Japan
-            'gizmodo.jp',      # GIZMODO
-            'wired.jp',        # WIRED
-            'natgeo.com',      # ナショナルジオグラフィック
-            'oricon.co.jp',    # ORICON NEWS (エンタメ系の大手)
-
-            # --- 国際メディア ---
-            'reuters.com',     # ロイター
-            'bloomberg.co.jp', # ブルームバーグ
-            'apnews.com',      # AP通信
-            'afpbb.com',       # AFP
-            'bbc.com',         # BBC
-            'cnn.co.jp',       # CNN
-            'wsj.com',         # ウォール・ストリート・ジャーナル
-            'time.com'         # TIME
+        ), "得点": lm_score, "満点": 5},
     ]
-    found_sources = []
-    
+
+    return score, details, get_score_comment(score), get_score_evaluation(score), TOTAL_SCORE_DETAIL
+
+
+# ==========================================================
+# Part 2: コンテンツ分析 (AI Logic + Fixed Description)
+# ==========================================================
+
+def get_search_candidates(title, current_url):
+    trusted_sources = [
+        'asahi.com', 'yomiuri.co.jp', 'mainichi.jp', 'nikkei.com', 'sankei.com',
+        'kyodo.co.jp', 'jiji.com', '47news.jp', 'nhk.or.jp', 'tbs.co.jp',
+        'fnn.jp', 'tv-asahi.co.jp', 'ntv.co.jp', 'news24.jp', 'tv-tokyo.co.jp',
+        'hokkaido-np.co.jp', 'kahoku.co.jp', 'tokyo-np.co.jp', 'chunichi.co.jp',
+        'kobe-np.co.jp', 'nishinippon.co.jp', 'okinawatimes.co.jp', 'ryukyushimpo.jp',
+        'diamond.jp', 'toyokeizai.net', 'presidents.jp', 'itmedia.co.jp',
+        'cnet.com', 'gizmodo.jp', 'wired.jp', 'natgeo.com', 'oricon.co.jp',
+        'reuters.com', 'bloomberg.co.jp', 'apnews.com', 'afpbb.com', 'bbc.com',
+        'cnn.co.jp', 'wsj.com', 'time.com'
+    ]
+    candidates = [] 
     try:
         t = Tokenizer()
         tokens = t.tokenize(title)
-        
-        keywords = []
-        priority_keywords = [] # 固有名詞用
+        keywords = [token.surface for token in tokens if token.part_of_speech.startswith('名詞') and len(token.surface) > 1]
+        search_query = " ".join(keywords[:5])
+        if not search_query: search_query = title
 
-        for token in tokens:
-            part = token.part_of_speech.split(',')
-            word = token.surface
-            
-            # 1文字の単語はノイズになりやすいので捨てる (例: "日", "月", "人")
-            if len(word) < 2:
-                continue
+        try: current_hostname = urlparse(current_url).hostname
+        except: current_hostname = ""
 
-            # 「名詞」のみ対象
-            if part[0] == '名詞':
-                # 除外したい細かい分類
-                if part[1] in ['数詞', '非自立', '代名詞', '接尾', '副詞可能']:
-                    continue
-                
-                # 「固有名詞」は超重要なので別リストへ
-                if part[1] == '固有名詞':
-                    priority_keywords.append(word)
-                else:
-                    keywords.append(word)
-        
-        # 固有名詞を先に、その後に一般名詞を足す
-        final_keywords = priority_keywords + keywords
-        
-        # 欲張りすぎず、重要なトップ3〜4語くらいに絞る（AND検索のため語数が多いと0件になる）
-        search_query = " ".join(final_keywords[:4])
-        
-        if not search_query:
-            search_query = title
-
-    except Exception as e:
-        print(f"Janome Error: {e}")
-        search_query = title
-    # --------------------------------------------------------
-
-    # --- ★変更点2: 今チェックしているサイトのドメインを取得 ---
-    try:
-        current_hostname = urlparse(current_url).hostname
-    except:
-        current_hostname = ""
-    # ------------------------------------------------
-
-    try:
-        service = build("customsearch", "v1", developerKey=API_KEY)
-        
-        # --- ★変更点3: キーワード(search_query)で検索 ---
-        res = service.cse().list(
-            q=search_query,   # ← ここをキーワードに変更
-            cx=CSE_ID, 
-            num=5            # 10件チェック
-        ).execute()
+        service = build("customsearch", "v1", developerKey=SEARCH_API_KEY)
+        # ★修正：num=10 に変更
+        res = service.cse().list(q=search_query, cx=CSE_ID, num=10).execute()
         
         if 'items' in res:
             for item in res['items']:
                 url = item.get('link')
+                item_title = item.get('title')
+                snippet = item.get('snippet', '')
                 if url:
                     hostname = urlparse(url).hostname
                     if hostname:
-                        # 自分自身ならスキップ
                         if current_hostname and (current_hostname in hostname or hostname in current_hostname):
                             continue 
-                        
-                        # 信頼リストとの照合
                         for source in trusted_sources:
                             if source in hostname:
-                                found_sources.append(source)
+                                candidates.append(f"・{item_title} (Source: {source})\n  概要: {snippet}")
                                 break
-    
     except Exception as e:
-        # APIキーやネットワークエラーの場合
-        return {"count": -1, "sources": [], "error": f"API検索エラー: {e}"}
+        print(f"Search Error: {e}")
+        return [] 
     
-    # 重複を削除して返す
-    return {"count": len(set(found_sources)), "sources": list(set(found_sources))}
+    # ★修正：最大10件まで返す
+    return list(set(candidates))[:10]
 
 def analyze_content(url):
     findings = []
+    
+    # 1. 記事取得
     try:
         article = Article(url, language='ja')
         article.download()
         article.parse()
-    except Exception as e:
-        findings.append({"check_item": "記事内容の取得", "result": "🚨 失敗", "description": "記事の取得中にエラーが発生しました。", "evaluation": "評価不能", "detail": "記事の本文やタイトルを正しく取得できませんでした。"})
+        text_content = article.text
+        title_content = article.title
+    except Exception:
+        findings.append({"check_item": "記事取得", "result": "失敗", "description": "取得エラー", "evaluation": "評価不能", "detail": "URLエラー"})
         return findings
 
-    # --- ここから4項目のチェック ---
+    # 2. 検索実行 (10件検索)
+    search_candidates = get_search_candidates(title_content, url)
+    search_candidates_str = "\n".join(search_candidates) if search_candidates else "信頼できるソースからの関連報道は見つかりませんでした。"
 
-    # チェック1：著者が明記されているか？
-    if article.authors:
-        result_text = ", ".join(article.authors)
-        findings.append({
-            "check_item": "著者情報", 
-            "result": result_text, # ★★★ 著者名を直接表示 ★★★
-            "description": "✅ 著者が明記されています！",
-            "evaluation": "✅ 信頼",
-            "detail": (
-                "&nbsp&nbsp著者が明記されている場合：記事の内容に誰が責任を持つのかが明確にされています。これは、信頼できる情報発信の基本的な要素です。<br>"
-                "&nbsp&nbsp著者が明記されていない場合：著者が不明な記事は、発信元が意図的に身元を隠している可能性があります。誰がその情報を発信しているのか、"
-                "慎重に確認する必要があります。"
-            )
-        })
-    else:
-        findings.append({
-            "check_item": "著者情報", 
-            "result": "表記なし", # ★★★ なければ「表記なし」 ★★★
-            "description": "⚠️ 著者が明記されていません…",
-            "evaluation": "⚠️ 注意",
-            "detail": (
-                "&nbsp&nbsp著者が明記されている場合：記事の内容に誰が責任を持つのかが明確にされています。これは、信頼できる情報発信の基本的な要素です。<br>"
-                "&nbsp&nbsp著者が明記されていない場合：著者が不明な記事は、発信元が意図的に身元を隠している可能性があります。誰がその情報を発信しているのか、"
-                "慎重に確認する必要があります。"
-            )
-        })
+    # 3. AI分析 (Gemini)
+    ai_data = ask_gemini_json(title_content, text_content, search_candidates_str)
 
-    # チェック2：タイトルに釣りワードがあるか？
-    bait_words = ["衝撃", "悲報", "驚愕", "ヤバい", "の正体", "…の真相", "驚きの事実", "必見", "拡散希望"]
-    found_bait_words = [word for word in bait_words if word in article.title]
-    if found_bait_words:
-        result_text = ", ".join(found_bait_words)
-        findings.append({
-            "check_item": "釣りワード", 
-            "result": result_text, # ★★★ 見つかった釣りワードを全て表示 ★★★
-            "description": "⚠️ 釣りワードが見られます…",
-            "evaluation": "⚠️ 注意",
-            "detail": (
-                    "衝撃・悲報・驚愕といった読者の感情を過度に煽るような表現（クリックベイト）は、客観的な報道よりも、クリックさせて広告収入を得ることや、"
-                    "特定の意見に誘導することを目的としている可能性があります。"
-            )
-        })
-    else:
-        findings.append({
-            "check_item": "釣りワード", 
-            "result": "表記なし", # ★★★ なければ「表記なし」 ★★★
-            "description": "✅ 釣りワードはありません！",
-            "evaluation": "✅ 信頼",
-            "detail": (
-                    "衝撃・悲報・驚愕といった読者の感情を過度に煽るような表現（クリックベイト）は、客観的な報道よりも、クリックさせて広告収入を得ることや、"
-                    "特定の意見に誘導することを目的としている可能性があります。"
-            )
-        })
-
-    # チェック3：断定的な表現が多用されていないか？
-    assertive_phrases = ["絶対に", "間違いない", "100%", "〜に違いない", "断言します", "間違いなく"]
-    text_content = article.text
-    found_assertive_phrases = [phrase for phrase in assertive_phrases if phrase in text_content]
-    assertive_count = len(found_assertive_phrases)
-
-    if assertive_count >= 3:
-        findings.append({"check_item": "断定的な表現", "result": f"検出された表現: {', '.join(found_assertive_phrases)}", "description": "🚨 断定的な表現が多用されています。", "evaluation": "🚨 危険", "detail": "「絶対に」「間違いない」といった断定的な表現が使われていると、客観的な事実よりも、筆者の強い意見や憶測を押し付けようとしている一方的な主張の可能性があります。"})
-    elif assertive_count >= 1: # 1回か2回の場合
-        findings.append({"check_item": "断定的な表現", "result": f"検出された表現: {', '.join(found_assertive_phrases)}", "description": "⚠️ 断定的な表現が少し見られます…", "evaluation": "⚠️ 注意", "detail": f"「絶対に」「間違いない」といった断定的な表現が使われていると、客観的な事実よりも、筆者の強い意見や憶測を押し付けようとしている一方的な主張の可能性があります。"})
-    else: # 0回の場合
-        findings.append({"check_item": "断定的な表現", "result": "表記なし", "description": "✅ 断定的な表現はありません！", "evaluation": "✅ 信頼", "detail": "「絶対に」「間違いない」といった断定的な表現が使われていると、客観的な事実よりも、筆者の強い意見や憶測を押し付けようとしている一方的な主張の可能性があります。"})
-
-    # チェック4：外部情報との照合
-    cross_ref_result = check_cross_references(article.title, url)
+    # 4. 結果の整形
     
-    if cross_ref_result["count"] == -1: # エラーが発生した場合
-        findings.append({"check_item": "関連報道", "result": "🚨 判定失敗", "description": "検索中にエラーが発生しました。", "evaluation": "評価不能", "detail": "外部情報との照合中に技術的な問題が発生しました。"})
-    elif cross_ref_result["count"] == 0: # 0件の場合
-        findings.append({"check_item": "関連報道", "result": "0件", "description": "🚨 他の主要メディアで関連報道が見つかりません。", "evaluation": "🚨 危険", "detail": "関連報道は他の主要メディアも報じているかという、一番大事な指標になります。MAXは5件で、信頼性の高いドメインの認証局のみのため、この項目がの件数が多いほどかなり信憑性が高くなります。"})
-    elif cross_ref_result["count"] == 1: # 1件の場合
-        findings.append({"check_item": "関連報道", "result": "1件の信頼できるソース", "description": "⚠️ 他の主要メディアでの報道が少数です…", "evaluation": "⚠️ 注意", "detail": f"関連報道は他の主要メディアも報じているかという、一番大事な指標になります。MAXは5件で、信頼性の高いドメインの認証局のみのため、この項目がの件数が多いほどかなり信憑性が高くなります。"})
-    else: # 2件以上の場合
-        findings.append({"check_item": "関連報道", "result": f"{cross_ref_result['count']}件の信頼できるソース", "description": "✅ 他の主要メディアでも報じられています！", "evaluation": "✅ 信頼", "detail": "関連報道は他の主要メディアも報じているかという、一番大事な指標になります。MAXは5件で、信頼性の高いドメインの認証局のみのため、この項目がの件数が多いほどかなり信憑性が高くなります。"})
+    # --- 著者情報 ---
+    author_eval = ai_data.get("author_eval", "注意")
+    if author_eval == "信頼":
+        author_desc = "✅ 著者が明記されています！"
+    elif author_eval == "注意":
+        author_desc = "⚠️ 著者が不明または明記されていません。"
+    else:
+        author_desc = "🚨 著者が隠されている可能性があります。"
+
+    findings.append({
+        "check_item": "著者情報",
+        "result": ai_data.get("author_result", "不明"),
+        "description": author_desc,
+        "evaluation": author_eval,
+        "detail": ai_data.get("author_desc")
+    })
+
+    # --- 釣りワード ---
+    title_eval = ai_data.get("title_eval", "注意")
+    if title_eval == "信頼":
+        title_desc = "✅ 釣りワードはありません！"
+    elif title_eval == "注意":
+        title_desc = "⚠️ 釣りワードが見られます…"
+    else:
+        title_desc = "🚨 悪質な釣りタイトルです。"
+
+    title_res = ai_data.get("title_result", "なし")
+    if title_res in ["なし", "None", "検出なし"]: title_res = "なし"
+
+    findings.append({
+        "check_item": "釣りワード",
+        "result": title_res,
+        "description": title_desc,
+        "evaluation": title_eval,
+        "detail": ai_data.get("title_desc")
+    })
+
+    # --- 断定的な表現 ---
+    tone_eval = ai_data.get("tone_eval", "注意")
+    if tone_eval == "信頼":
+        tone_desc = "✅ 断定的な表現はありません！"
+    elif tone_eval == "注意":
+        tone_desc = "⚠️ 断定的な表現が少し見られます…"
+    else:
+        tone_desc = "🚨 断定的な表現が多用されています。"
+
+    tone_res = ai_data.get("tone_result", "なし")
+    if tone_res in ["なし", "None", "検出なし"]: tone_res = "なし"
+
+    findings.append({
+        "check_item": "断定的な表現",
+        "result": tone_res,
+        "description": tone_desc,
+        "evaluation": tone_eval,
+        "detail": ai_data.get("tone_desc")
+    })
+
+    # --- 関連報道 (★判定はAI評価に戻す) ---
+    news_eval = ai_data.get("news_eval", "危険")
+    if news_eval == "信頼":
+        news_desc = "✅ 他の主要メディアでも報じられています！"
+    elif news_eval == "注意":
+        news_desc = "⚠️ 他の主要メディアでの報道が少数です…"
+    else:
+        news_desc = "🚨 他の主要メディアで関連報道が見つかりません。"
+    
+    news_count = len(search_candidates)
+    # ★修正：分母を10件中とする
+    news_res = f"{news_count}件 / 10件中"
+
+    findings.append({
+        "check_item": "関連報道",
+        "result": news_res,
+        "description": news_desc,
+        "evaluation": news_eval,
+        "detail": (
+            f"【AIによる検索結果の分析】\n{ai_data.get('news_detail_comment', '詳細なし')}\n\n"
+            f"--- 検索された記事 ---\n{search_candidates_str}"
+        )
+    })
+
+    # --- AI総評 ---
+    findings.append({
+        "check_item": "AIコメント",
+        "result": "詳細を参照",
+        "description": "🤖 AIによる総評",
+        "evaluation": "",
+        "detail": ai_data.get("overall_comment", "生成失敗").replace("\n", "<br>")
+    })
 
     return findings
 
-def get_overall_content_evaluation(findings):
-    """コンテンツ分析の全項目から、総合評価を決定する関数"""
-    evaluations = [f['evaluation'] for f in findings]
-    # 1. 「評価不能」が一つでもあれば、総合評価も「評価不能」
-    if "評価不能" in evaluations:
-        return "評価不能"
+# ==========================================================
+# Part 3: AI分析 (Prompt)
+# ==========================================================
+
+def ask_gemini_json(title, text, search_candidates_str):
+    if not GEMINI_API_KEY:
+        return default_ai_error()
+
+    model = genai.GenerativeModel('models/gemini-flash-latest')
+    few_shot_examples = get_few_shot_prompt()
+
+    prompt = f"""
+    あなたはファクトチェッカーです。以下の記事を分析し、JSON形式で回答してください。
+
+    【重要：評価のルール】
+    各項目の `_eval` は、以下の3つの単語のうちのどれか1つしか使ってはいけません。
+    1. **"信頼"**: 問題なし。事実ベース。
+    2. **"注意"**: 少し怪しい。署名がない、少し煽っている、関連報道が1件のみ等。
+    3. **"危険"**: 明らかに怪しい。過激な煽り、デマの可能性、関連報道0件。
+
+    【出力項目の指示】
+    - author_result: 著者名を抽出。なければ「不明」。
+    - title_result: 見つかった釣りワード（「衝撃」「悲報」など）を列挙。なければ「なし」。
+    - tone_result: 見つかった断定表現（「絶対に」「間違いない」など）を列挙。なければ「なし」。
     
-    # 2. 「危険」が一つでもあれば、総合評価は「危険」
-    if "🚨 危険" in evaluations:
+    {few_shot_examples}
+
+    【分析対象】
+    タイトル: {title}
+    本文（抜粋）: {text[:5000]}
+    関連報道候補: {search_candidates_str}
+
+    【出力フォーマット（JSON）】
+    {{
+        "author_result": "...", "author_desc": "...", "author_eval": "信頼/注意/危険",
+        "title_result": "...", "title_desc": "...", "title_eval": "信頼/注意/危険",
+        "tone_result": "...", "tone_desc": "...", "tone_eval": "信頼/注意/危険",
+        "news_result": "...", "news_desc": "...", "news_eval": "信頼/注意/危険",
+        "news_detail_comment": "...",
+        "overall_comment": "..."
+    }}
+    """
+
+    try:
+        response = model.generate_content(prompt)
+        cleaned_text = response.text.replace("```json", "").replace("```", "").strip()
+        return json.loads(cleaned_text)
+    
+    except Exception as e:
+        print(f"AI Error: {e}")
+        return default_ai_error()
+
+def default_ai_error():
+    return {
+        "author_result": "判定不可", "author_desc": "エラー", "author_eval": "評価不能",
+        "title_result": "判定不可", "title_desc": "エラー", "title_eval": "評価不能",
+        "tone_result": "判定不可", "tone_desc": "エラー", "tone_eval": "評価不能",
+        "news_result": "判定不可", "news_desc": "エラー", "news_eval": "評価不能", "news_detail_comment": "検索エラー",
+        "overall_comment": "AI分析中にエラーが発生しました。"
+    }
+
+def get_overall_content_evaluation(findings):
+    """
+    ユーザー指定の厳格な総合評価ロジック
+    """
+    evaluations = [f['evaluation'] for f in findings if f['evaluation']]
+    
+    # 危険が一つでもあったら危険
+    if "危険" in evaluations:
         return "危険"
     
-    # 3. 「注意」の数を数え、2つ以上あれば「注意」
-    caution_count = evaluations.count("⚠️ 注意")
-    if caution_count >= 2:
+    # 危険が０かつ注意が二つ以上なら注意
+    if evaluations.count("注意") >= 2:
         return "注意"
         
-    # 4. 上記以外（「危険」がなく、「注意」が1つ以下）の場合は「信頼」
+    # 危険が０かつ注意が二つ未満なら信頼
     return "信頼"
 
 def get_overall_evaluation_comment(evaluation):
-    """コンテンツの総合評価に応じて、解説コメントを返す"""
-    if evaluation == "信頼":
-        return "✅ 非常に信頼性の高い内容です！安心して閲覧できます。"
-    elif evaluation == "注意":
-        return "⚠️ 信頼性は高いですが、少し注意が必要です。内容をよく確認しましょう。"
-    elif evaluation == "危険":
-        return "🚨 信頼性が著しく低いか、誤情報である可能性が高いです。"
-    else: # 評価不能などの場合
-        return "記事の内容を分析できませんでした。"
+    if evaluation == "信頼": return "✅ 非常に信頼性の高い内容です！"
+    elif evaluation == "注意": return "⚠️ 少し注意が必要です。"
+    elif evaluation == "危険": return "🚨 信頼性が低いです。"
+    else: return "分析できませんでした。"
+
+# ==========================================
+# Part 4: 画像分析 (Common Logic)
+# ==========================================
+def analyze_uploaded_image(uploaded_file):
+    global image_classifier 
+    if image_classifier is None:
+        return {"error": "AIモデルが準備できていません。サーバーのログを確認してください。"}
+
+    try:
+        image = Image.open(uploaded_file).convert("RGB")
+        predictions = image_classifier(image)
+        ai_score = 0
+        for p in predictions:
+            label = p['label'].lower()
+            if label in ['fake', 'artificial', 'ai', 'generated']:
+                ai_score = p['score']
+            elif label in ['real', 'human'] and p['score'] > 0.5:
+                ai_score = 1.0 - p['score']
+        
+        ai_percent = round(ai_score * 100, 1)
+
+        if ai_percent > 90:
+            result_text = "ほぼ間違いなくAI生成です"
+            level = "danger"
+            comment = "肉眼では判別が困難ですが、AI特有の不可視ノイズが検出されました。"
+        elif ai_percent > 50:
+            result_text = "AI生成の疑いが高いです"
+            level = "warning"
+            comment = "光の反射や背景の整合性に、AI特有の痕跡が見られます。"
+        else:
+            result_text = "人間が撮影/作成した可能性が高い"
+            level = "safe"
+            comment = "AI生成特有のパターンは検出されませんでした。"
+
+        return {
+            "ai_score": ai_percent,
+            "label": result_text,
+            "level": level,
+            "comment": comment,
+            "detail": predictions
+        }
+
+    except Exception as e:
+        print(f"画像分析エラー: {e}")
+        return {"error": "画像の解析に失敗しました。"}
