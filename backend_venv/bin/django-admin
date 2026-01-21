@@ -1,4 +1,4 @@
-#!/Users/nakamichiharuto/Fathomのコピー/backend_venv/bin/python3.13
+#!/Users/nakamichiharuto/re.Fathom/backend_venv/bin/python3.13
 import sys
 from django.core.management import execute_from_command_line
 if __name__ == '__main__':

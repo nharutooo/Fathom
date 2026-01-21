@@ -1,4 +1,4 @@
-#!/Users/nakamichiharuto/Fathomのコピー/backend_venv/bin/python3.13
+#!/Users/nakamichiharuto/re.Fathom/backend_venv/bin/python3.13
 import sys
 from tldextract.cli import main
 if __name__ == '__main__':

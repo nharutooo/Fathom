@@ -1,4 +1,4 @@
-#!/Users/nakamichiharuto/Fathomのコピー/backend_venv/bin/python3.13
+#!/Users/nakamichiharuto/re.Fathom/backend_venv/bin/python3.13
 import sys
 from rsa.util import private_to_public
 if __name__ == '__main__':
